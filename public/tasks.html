@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tasks - ProjecTrack</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .kanban-column { display: flex; flex-direction: column; gap: 10px; }
+        .dropdown { position: relative; display: inline-block; }
+        .dropdown-content { display: none; position: absolute; right: 0; background: var(--bg-secondary); min-width: 160px; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2); z-index: 1; border-radius: var(--border-radius-sm); border: 1px solid var(--glass-border); overflow: hidden;}
+        .dropdown-content a { color: var(--text-primary); padding: 12px 16px; text-decoration: none; display: block; font-size: 0.9rem;}
+        .dropdown-content a:hover { background-color: rgba(0,0,0,0.05); }
+        .dropdown:hover .dropdown-content { display: block; }
+
+        /* Draggable fixes */
+        .kanban-card.dragging { opacity: 0.5; }
+        .kanban-column.drag-over { border: 2px dashed var(--accent-primary); background: rgba(78, 54, 245, 0.05); }
+    </style>
+</head>
+<body>
+    <div id="sidebar-container"></div>
+    
+    <div class="main-content">
+        <div class="top-header" style="margin-bottom: 20px;">
+            <div>
+                <a href="/projects.html" style="color: var(--accent-primary); text-decoration: none; font-size: 0.9rem; margin-bottom: 5px; display: inline-block;">&larr; Back to Projects</a>
+                <h1 id="project-title">Loading Project...</h1>
+                <p id="project-desc" style="max-width: 600px; margin-top: 5px;"></p>
+            </div>
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <button class="btn btn-secondary" onclick="utils.openModal('addMemberModal')">👥 Add Member</button>
+                <button class="btn" onclick="openTaskModal()">➕ Add Task</button>
+                <button id="theme-toggle" class="theme-toggle" style="margin-left: 10px; margin-right: 0;">🌙</button>
+            </div>
+        </div>
+
+        <!-- Kanban Board -->
+        <div class="kanban-board">
+            <div class="kanban-column" id="col-Pending" data-status="Pending">
+                <h3>Pending <span class="badge" id="count-Pending" style="background: var(--bg-primary); color: var(--text-secondary);">0</span></h3>
+            </div>
+            
+            <div class="kanban-column" id="col-In Progress" data-status="In Progress">
+                <h3>In Progress <span class="badge" id="count-In Progress" style="background: var(--bg-primary); color: var(--text-secondary);">0</span></h3>
+            </div>
+            
+            <div class="kanban-column" id="col-Completed" data-status="Completed">
+                <h3>Completed <span class="badge" id="count-Completed" style="background: var(--bg-primary); color: var(--text-secondary);">0</span></h3>
+            </div>
+        </div>
+    </div>
+
+    <!-- Task Modal -->
+    <div class="modal-overlay" id="taskModal">
+        <div class="modal-content glass">
+            <div class="modal-header">
+                <h2 id="taskModalTitle">New Task</h2>
+                <button class="close-modal" onclick="utils.closeModal('taskModal')">&times;</button>
+            </div>
+            <form id="taskForm">
+                <input type="hidden" id="task-id">
+                <div class="form-group">
+                    <label class="form-label">Title</label>
+                    <input type="text" id="task-title" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea id="task-desc" class="form-control" rows="3"></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Assign To</label>
+                    <select id="task-assignee" class="form-control">
+                        <option value="">Unassigned</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 15px;">
+                    <div class="form-group" style="flex: 1;">
+                        <label class="form-label">Priority</label>
+                        <select id="task-priority" class="form-control">
+                            <option value="Low">Low</option>
+                            <option value="Medium" selected>Medium</option>
+                            <option value="High">High</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label class="form-label">Deadline</label>
+                        <input type="date" id="task-deadline" class="form-control">
+                    </div>
+                </div>
+                <button type="submit" class="btn" style="width: 100%; justify-content: center;">Save Task</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add Member Modal -->
+    <div class="modal-overlay" id="addMemberModal">
+        <div class="modal-content glass">
+            <div class="modal-header">
+                <h2>Add Team Member</h2>
+                <button class="close-modal" onclick="utils.closeModal('addMemberModal')">&times;</button>
+            </div>
+            <form id="addMemberForm">
+                <div class="form-group">
+                    <label class="form-label">Select User</label>
+                    <select id="member-select" class="form-control" required>
+                        <option value="">Loading users...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Role</label>
+                    <select id="member-role" class="form-control">
+                        <option value="Member">Member</option>
+                        <option value="Manager">Manager</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn" style="width: 100%; justify-content: center;">Add Member</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/utils.js"></script>
+    <script>
+        const currUrl = new URL(window.location.href);
+        const PROJECT_ID = currUrl.searchParams.get('project_id');
+        let availableUsers = [];
+        let projectMembers = [];
+        let allTasks = [];
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            if (!utils.checkAuth()) return;
+            utils.renderSidebar('projects');
+
+            if (!PROJECT_ID) {
+                window.location.href = '/projects.html';
+                return;
+            }
+
+            await loadProjectData();
+            await loadTasks();
+            await loadAllUsers();
+            setupDragAndDrop();
+        });
+
+        async function loadProjectData() {
+            try {
+                const project = await api.getProjectById(PROJECT_ID);
+                document.getElementById('project-title').textContent = project.name;
+                document.getElementById('project-desc').textContent = project.description || '';
+                projectMembers = project.members;
+
+                const assigneeSelect = document.getElementById('task-assignee');
+                assigneeSelect.innerHTML = '<option value="">Unassigned</option>';
+                project.members.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m.id;
+                    opt.textContent = m.username + (m.role === 'Manager' ? ' ✨' : '');
+                    assigneeSelect.appendChild(opt);
+                });
+            } catch (err) {
+                utils.showAlert('Failed to load project details', 'error');
+            }
+        }
+
+        async function loadAllUsers() {
+            try {
+                availableUsers = await api.getUsers();
+                const memberSelect = document.getElementById('member-select');
+                memberSelect.innerHTML = '<option value="">Select a user...</option>';
+                // Filter out already members
+                const currentIds = projectMembers.map(m => m.id);
+                availableUsers.filter(u => !currentIds.includes(u.id)).forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.id;
+                    opt.textContent = `${u.username} (${u.email})`;
+                    memberSelect.appendChild(opt);
+                });
+            } catch (err) {}
+        }
+
+        async function loadTasks() {
+            try {
+                allTasks = await api.getTasks(PROJECT_ID);
+                renderKanban();
+            } catch (err) {
+                utils.showAlert('Failed to load tasks', 'error');
+            }
+        }
+
+        function renderKanban() {
+            ['Pending', 'In Progress', 'Completed'].forEach(status => {
+                const col = document.getElementById(`col-${status}`);
+                // Remove existing cards
+                Array.from(col.children).forEach(el => {
+                    if (el.tagName !== 'H3') el.remove();
+                });
+
+                const tasksByStatus = allTasks.filter(t => t.status === status);
+                document.getElementById(`count-${status}`).textContent = tasksByStatus.length;
+
+                tasksByStatus.forEach(task => {
+                    const card = document.createElement('div');
+                    card.className = 'kanban-card';
+                    card.draggable = true;
+                    card.dataset.id = task.id;
+                    
+                    let priorityColor = task.priority === 'High' ? 'var(--danger)' : 
+                                      task.priority === 'Medium' ? 'var(--warning)' : 'var(--success)';
+                                      
+                    // Determine border color based on status and priority
+                    card.style.borderLeftColor = priorityColor;
+
+                    card.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                            <h4>${task.title}</h4>
+                            <div class="dropdown">
+                                <span style="cursor: pointer; color: var(--text-secondary);">⋮</span>
+                                <div class="dropdown-content">
+                                    <a href="#" onclick="editTask(${task.id}); return false;">Edit</a>
+                                    <a href="#" style="color: var(--danger);" onclick="deleteTask(${task.id}); return false;">Delete</a>
+                                </div>
+                            </div>
+                        </div>
+                        ${task.description ? `<p style="font-size: 0.8rem; margin-bottom: 10px;">${task.description.substring(0, 50)}${task.description.length > 50 ? '...' : ''}</p>` : ''}
+                        
+                        <div class="card-meta">
+                            <span><span style="color:${priorityColor}">●</span> ${task.priority}</span>
+                            <span>${task.assignee_name || 'Unassigned'}</span>
+                        </div>
+                        ${task.deadline ? `<div class="card-meta" style="margin-top: 5px;"><span>📅 ${utils.formatDate(task.deadline)}</span></div>` : ''}
+                    `;
+                    
+                    // Drag events
+                    card.addEventListener('dragstart', (e) => {
+                        card.classList.add('dragging');
+                        e.dataTransfer.setData('text/plain', task.id);
+                    });
+                    
+                    card.addEventListener('dragend', () => {
+                        card.classList.remove('dragging');
+                        document.querySelectorAll('.kanban-column').forEach(c => c.classList.remove('drag-over'));
+                    });
+
+                    col.appendChild(card);
+                });
+            });
+        }
+
+        // Drag and drop zone setup
+        function setupDragAndDrop() {
+            document.querySelectorAll('.kanban-column').forEach(column => {
+                column.addEventListener('dragover', e => {
+                    e.preventDefault();
+                    if(!column.classList.contains('drag-over')) column.classList.add('drag-over');
+                });
+
+                column.addEventListener('dragleave', e => {
+                    column.classList.remove('drag-over');
+                });
+
+                column.addEventListener('drop', async e => {
+                    e.preventDefault();
+                    column.classList.remove('drag-over');
+                    const taskId = e.dataTransfer.getData('text/plain');
+                    const newStatus = column.dataset.status;
+                    
+                    const task = allTasks.find(t => t.id == taskId);
+                    if (task && task.status !== newStatus) {
+                        // Immediately update UI
+                        task.status = newStatus;
+                        renderKanban();
+                        
+                        // Send to server
+                        try {
+                            await api.updateTask(taskId, {
+                                title: task.title,
+                                description: task.description,
+                                assigned_to: task.assigned_to,
+                                priority: task.priority,
+                                status: newStatus,
+                                deadline: task.deadline ? task.deadline.split('T')[0] : null
+                            });
+                        } catch(err) {
+                            utils.showAlert('Failed to update task status', 'error');
+                            loadTasks(); // revert changes
+                        }
+                    }
+                });
+            });
+        }
+
+        // Modal logic
+        function openTaskModal(taskId = null) {
+            const form = document.getElementById('taskForm');
+            form.reset();
+            document.getElementById('task-id').value = '';
+            
+            if (taskId) {
+                const task = allTasks.find(t => t.id === taskId);
+                document.getElementById('taskModalTitle').textContent = 'Edit Task';
+                document.getElementById('task-id').value = task.id;
+                document.getElementById('task-title').value = task.title;
+                document.getElementById('task-desc').value = task.description || '';
+                document.getElementById('task-assignee').value = task.assigned_to || '';
+                document.getElementById('task-priority').value = task.priority;
+                if (task.deadline) {
+                    document.getElementById('task-deadline').value = task.deadline.split('T')[0];
+                }
+            } else {
+                document.getElementById('taskModalTitle').textContent = 'New Task';
+            }
+            
+            utils.openModal('taskModal');
+        }
+
+        window.editTask = openTaskModal;
+
+        window.deleteTask = async (id) => {
+            if (confirm('Are you sure you want to delete this task?')) {
+                try {
+                    await api.deleteTask(id);
+                    utils.showAlert('Task deleted');
+                    loadTasks();
+                } catch (err) {
+                    utils.showAlert(err.message, 'error');
+                }
+            }
+        };
+
+        document.getElementById('taskForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('task-id').value;
+            const data = {
+                project_id: PROJECT_ID,
+                title: document.getElementById('task-title').value,
+                description: document.getElementById('task-desc').value,
+                assigned_to: document.getElementById('task-assignee').value || null,
+                priority: document.getElementById('task-priority').value,
+                deadline: document.getElementById('task-deadline').value || null,
+                status: id ? allTasks.find(t=>t.id==id).status : 'Pending'
+            };
+
+            try {
+                if (id) {
+                    await api.updateTask(id, data);
+                    utils.showAlert('Task updated');
+                } else {
+                    await api.createTask(data);
+                    utils.showAlert('Task created');
+                }
+                utils.closeModal('taskModal');
+                loadTasks();
+            } catch (err) {
+                utils.showAlert(err.message, 'error');
+            }
+        });
+
+        document.getElementById('addMemberForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const user_id = document.getElementById('member-select').value;
+            const role = document.getElementById('member-role').value;
+
+            try {
+                await api.addProjectMember(PROJECT_ID, { user_id, role });
+                utils.showAlert('Member added successfully');
+                utils.closeModal('addMemberModal');
+                loadProjectData(); // Refresh members
+                loadAllUsers(); // Refresh available users picker
+            } catch (err) {
+                utils.showAlert(err.message, 'error');
+            }
+        });
+    </script>
+</body>
+</html>

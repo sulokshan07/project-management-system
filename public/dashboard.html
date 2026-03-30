@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - ProjecTrack</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div id="sidebar-container"></div>
+    
+    <div class="main-content">
+        <div class="top-header">
+            <div>
+                <h1 style="color: var(--text-primary);">Dashboard Overview</h1>
+                <p>Welcome back, <span id="user-name-display" style="font-weight: 600;"></span></p>
+            </div>
+            <div class="user-profile">
+                <button id="theme-toggle" class="theme-toggle">🌙</button>
+                <div class="avatar" id="user-avatar">?</div>
+            </div>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card glass">
+                <div class="stat-icon">📁</div>
+                <div class="stat-info">
+                    <h3 id="stat-total-projects">0</h3>
+                    <p>Total Projects</p>
+                </div>
+            </div>
+            <div class="stat-card glass">
+                <div class="stat-icon">✅</div>
+                <div class="stat-info">
+                    <h3 id="stat-completed-tasks">0</h3>
+                    <p>Completed Tasks</p>
+                </div>
+            </div>
+            <div class="stat-card glass">
+                <div class="stat-icon">⏳</div>
+                <div class="stat-info">
+                    <h3 id="stat-pending-tasks">0</h3>
+                    <p>Pending Tasks</p>
+                </div>
+            </div>
+        </div>
+
+        <div style="margin-top: 40px;">
+            <h2 style="margin-bottom: 20px;">Recent Tasks</h2>
+            <div class="glass" style="padding: 20px; border-radius: var(--border-radius);">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Task</th>
+                            <th>Project</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recent-tasks-body">
+                        <tr><td colspan="4" style="text-align: center;">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/utils.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const user = utils.checkAuth();
+            if (!user) return; // redirecting
+            
+            utils.renderSidebar('dashboard');
+            
+            document.getElementById('user-name-display').textContent = user.username;
+            document.getElementById('user-avatar').textContent = user.username.charAt(0).toUpperCase();
+
+            // Load Dashboard data
+            try {
+                const stats = await api.getDashboardStats();
+                
+                // Parse stats
+                let totalProjects = stats.projects.reduce((acc, curr) => acc + curr.count, 0);
+                const completeTasks = stats.tasks.find(t => t.status === 'Completed')?.count || 0;
+                const pendingTasks = stats.tasks.find(t => t.status !== 'Completed')?.count || 0;
+                
+                document.getElementById('stat-total-projects').textContent = totalProjects;
+                document.getElementById('stat-completed-tasks').textContent = completeTasks;
+                document.getElementById('stat-pending-tasks').textContent = pendingTasks;
+
+                // Render latest tasks
+                const tbody = document.getElementById('recent-tasks-body');
+                tbody.innerHTML = '';
+                
+                if (stats.recentTasks.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align: center;">No recent tasks found.</td></tr>`;
+                } else {
+                    stats.recentTasks.forEach(task => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td><strong>${task.title}</strong></td>
+                            <td>${task.project_name}</td>
+                            <td><span class="badge ${task.priority.toLowerCase()}">${task.priority}</span></td>
+                            <td><span class="badge badge-${task.status.toLowerCase().replace(' ', '-')}">${task.status}</span></td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                }
+            } catch (err) {
+                utils.showAlert('Failed to load dashboard data.', 'error');
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Projects - ProjecTrack</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div id="sidebar-container"></div>
+    
+    <div class="main-content">
+        <div class="top-header">
+            <div>
+                <h1>Projects</h1>
+                <p>Manage your workspaces</p>
+            </div>
+            <div>
+                <button class="btn" onclick="utils.openModal('createProjectModal')">➕ New Project</button>
+                <div class="user-profile" style="display: inline-flex; margin-left: 20px;">
+                    <button id="theme-toggle" class="theme-toggle">🌙</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Projects Grid -->
+        <div class="stats-grid" id="projects-grid">
+            <!-- Loading indicator -->
+            <p>Loading projects...</p>
+        </div>
+    </div>
+
+    <!-- Create Project Modal -->
+    <div class="modal-overlay" id="createProjectModal">
+        <div class="modal-content glass">
+            <div class="modal-header">
+                <h2>Create New Project</h2>
+                <button class="close-modal" onclick="utils.closeModal('createProjectModal')">&times;</button>
+            </div>
+            <form id="createProjectForm">
+                <div class="form-group">
+                    <label class="form-label">Project Name</label>
+                    <input type="text" id="project-name" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea id="project-desc" class="form-control" rows="3"></textarea>
+                </div>
+                <button type="submit" class="btn" style="width: 100%; justify-content: center;">Create Project</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/utils.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const user = utils.checkAuth();
+            if (!user) return;
+            utils.renderSidebar('projects');
+
+            await loadProjects();
+        });
+
+        async function loadProjects() {
+            const grid = document.getElementById('projects-grid');
+            try {
+                const projects = await api.getProjects();
+                grid.innerHTML = '';
+                
+                if (projects.length === 0) {
+                    grid.innerHTML = `<p style="grid-column: 1/-1;">No projects found. Create one to get started.</p>`;
+                    return;
+                }
+
+                projects.forEach(p => {
+                    const progress = p.task_count > 0 ? Math.round((p.completed_tasks / p.task_count) * 100) : 0;
+                    const card = document.createElement('div');
+                    card.className = 'glass';
+                    card.style.padding = '25px';
+                    card.style.borderRadius = 'var(--border-radius)';
+                    card.style.cursor = 'pointer';
+                    card.style.transition = 'transform 0.2s';
+                    card.onmouseover = () => card.style.transform = 'translateY(-5px)';
+                    card.onmouseout = () => card.style.transform = 'translateY(0)';
+                    card.onclick = () => window.location.href = `/tasks.html?project_id=${p.id}`;
+
+                    card.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 15px;">
+                            <span class="badge badge-${p.status.toLowerCase().replace(' ', '-')}">${p.status}</span>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary);">${utils.formatDate(p.created_at)}</span>
+                        </div>
+                        <h3 style="margin-bottom: 10px;">${p.name}</h3>
+                        <p style="font-size: 0.9rem; margin-bottom: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${p.description || 'No description'}</p>
+                        <div style="margin-top: auto;">
+                            <div style="display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px;">
+                                <span>Progress</span>
+                                <span>${progress}%</span>
+                            </div>
+                            <div style="width: 100%; height: 6px; background: rgba(0,0,0,0.1); border-radius: 3px;">
+                                <div style="width: ${progress}%; height: 100%; background: var(--accent-primary); border-radius: 3px; transition: width 0.5s ease;"></div>
+                            </div>
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (err) {
+                utils.showAlert(err.message, 'error');
+            }
+        }
+
+        document.getElementById('createProjectForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('project-name').value;
+            const description = document.getElementById('project-desc').value;
+
+            try {
+                await api.createProject({ name, description });
+                utils.showAlert('Project created successfully!');
+                utils.closeModal('createProjectModal');
+                document.getElementById('createProjectForm').reset();
+                loadProjects();
+            } catch (err) {
+                utils.showAlert(err.message, 'error');
+            }
+        });
+    </script>
+</body>
+</html>
